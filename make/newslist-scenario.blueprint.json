@@ -1,0 +1,248 @@
+{
+  "name": "NewsList - news to YouTube scripts (every 8 hours)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "google-sheets:filterRows",
+      "version": 2,
+      "parameters": {
+        "__IMTCONN__": null
+      },
+      "mapper": {
+        "from": "drive",
+        "spreadsheetId": "",
+        "sheetId": "Feeds",
+        "includesHeaders": true,
+        "valueRenderOption": "FORMATTED_VALUE",
+        "dateTimeRenderOption": "FORMATTED_STRING",
+        "filter": [
+          [
+            {
+              "a": "C",
+              "o": "text:equal",
+              "b": "TRUE"
+            }
+          ]
+        ],
+        "limit": "50"
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        },
+        "notes": "Feeds tab: A=category, B=feed_url, C=active (TRUE/FALSE). Only active categories run."
+      }
+    },
+    {
+      "id": 2,
+      "module": "rss:ActionReadArticles",
+      "version": 4,
+      "parameters": {
+        "include": []
+      },
+      "mapper": {
+        "url": "{{1.`1`}}",
+        "maxResults": "15",
+        "gzip": true
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "story_key",
+            "value": "{{md5(trim(lower(replace(2.title; \"/[^a-zA-Z0-9 ]/g\"; emptystring))))}}"
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0
+        },
+        "notes": "Normalised title -> key, so the same headline from two feeds collapses to one."
+      },
+      "filter": {
+        "name": "Published in the last 8 hours",
+        "conditions": [
+          [
+            {
+              "a": "{{2.dateCreated}}",
+              "o": "date:greater",
+              "b": "{{addHours(now; -8)}}"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "module": "datastore:GetRecord",
+      "version": 1,
+      "parameters": {
+        "datastore": null
+      },
+      "mapper": {
+        "key": "{{3.story_key}}",
+        "returnWrapped": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0
+        },
+        "notes": "Data store 'newslist_seen' (key = story_key). Remembers stories across runs."
+      }
+    },
+    {
+      "id": 5,
+      "module": "datastore:AddRecord",
+      "version": 1,
+      "parameters": {
+        "datastore": null
+      },
+      "mapper": {
+        "key": "{{3.story_key}}",
+        "overwrite": false,
+        "data": {
+          "title": "{{2.title}}",
+          "category": "{{1.`0`}}",
+          "seen_at": "{{now}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      "filter": {
+        "name": "New story only (not seen before)",
+        "conditions": [
+          [
+            {
+              "a": "{{4.key}}",
+              "o": "notexist"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "module": "util:TextAggregator",
+      "version": 1,
+      "parameters": {
+        "rowSeparator": "\n",
+        "feeder": 2,
+        "groupBy": "{{1.`0`}}"
+      },
+      "mapper": {
+        "value": "{{2.title}} | {{2.author}} | {{formatDate(2.dateCreated; \"MMM D HH:mm\")}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0
+        },
+        "notes": "Groups the new stories into one list per category."
+      }
+    },
+    {
+      "id": 7,
+      "module": "openai-gpt-3:CreateCompletion",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": null
+      },
+      "mapper": {
+        "select": "chat",
+        "model": "gpt-4o-mini",
+        "max_tokens": "1500",
+        "temperature": "0.4",
+        "response_format": "json_object",
+        "messages": [
+          {
+            "role": "user",
+            "content": "You are the producer of NewsList, a short YouTube news show.\nCategory: {{6.__IMTKEY__}}\nCandidate stories (one per line, title | source | published):\n{{6.text}}\n\nSome lines may be the same story from different outlets: treat those as one story and count it as bigger news.\n1. Pick the 2 stories most worth covering and give a one-line reason each.\n2. For each pick, write a 60-90 second spoken script: plain words, a hook in the first sentence, end with one line that sets up the next story.\nReturn JSON: {\"picks\":[{\"title\":\"\",\"reason\":\"\",\"script\":\"\"}]}"
+          }
+        ]
+      },
+      "metadata": {
+        "designer": {
+          "x": 1800,
+          "y": 0
+        },
+        "notes": "Ranks the shortlist and writes the spoken scripts. Uses your own OpenAI key."
+      }
+    },
+    {
+      "id": 8,
+      "module": "json:ParseJSON",
+      "version": 1,
+      "parameters": {
+        "type": ""
+      },
+      "mapper": {
+        "json": "{{7.result}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 2100,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 9,
+      "module": "google-docs:appendADocument",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": null
+      },
+      "mapper": {
+        "select": "map",
+        "document": "",
+        "insertLocation": "endOfDocument",
+        "appendText": "<h2>{{6.__IMTKEY__}} - {{formatDate(now; \"MMM D, h A\")}}</h2>{{join(map(8.picks; \"title\"); \"<br>\")}}<br><br>{{join(map(8.picks; \"script\"); \"<br><br>\")}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 2400,
+          "y": 0
+        },
+        "notes": "Appends each run's scripts to one Google Doc you can read on your phone."
+      }
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": true,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    }
+  }
+}

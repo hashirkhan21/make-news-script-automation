@@ -1,0 +1,9 @@
+category,feed_url,active
+World,https://feeds.example.com/world.xml,FALSE
+US,https://feeds.example.com/us.xml,FALSE
+Business,https://feeds.example.com/business.xml,TRUE
+Technology,https://feeds.example.com/technology.xml,TRUE
+Science,https://feeds.example.com/science.xml,TRUE
+Health,https://feeds.example.com/health.xml,FALSE
+Entertainment,https://feeds.example.com/entertainment.xml,FALSE
+Sports,https://feeds.example.com/sports.xml,FALSE

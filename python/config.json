@@ -1,0 +1,20 @@
+{
+  "model": "gpt-4o-mini",
+  "shortlist_per_category": 5,
+  "scripts_per_category": 2,
+  "dedupe_threshold": 0.5,
+  "pinned_topics": ["AI"],
+  "now": "2026-12-15T12:00:00+00:00",
+  "categories": {
+    "World":         {"active": false, "feeds": [{"source": "Example World Wire", "url": "https://example.com/rss/world.xml"}]},
+    "US":            {"active": false, "feeds": [{"source": "Example National", "url": "https://example.com/rss/us.xml"}]},
+    "Business":      {"active": true,  "feeds": [{"source": "Example Business Daily", "url": "https://example.com/rss/business.xml"},
+                                                 {"source": "Example Markets", "url": "https://example.org/markets/rss"}]},
+    "Technology":    {"active": true,  "feeds": [{"source": "Example Tech News", "url": "https://example.com/rss/technology.xml"},
+                                                 {"source": "Example Gadgets", "url": "https://example.org/tech/rss"}]},
+    "Science":       {"active": true,  "feeds": [{"source": "Example Science", "url": "https://example.com/rss/science.xml"}]},
+    "Health":        {"active": false, "feeds": [{"source": "Example Health", "url": "https://example.com/rss/health.xml"}]},
+    "Entertainment": {"active": false, "feeds": [{"source": "Example Showbiz", "url": "https://example.com/rss/entertainment.xml"}]},
+    "Sports":        {"active": false, "feeds": [{"source": "Example Sports", "url": "https://example.com/rss/sports.xml"}]}
+  }
+}
