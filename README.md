@@ -16,6 +16,7 @@ It comes in two parts:
 | `python/newslist.py` | The same logic in plain Python, so you can run and test it locally without a Make account |
 
 > Built as a demo for this use case. It is not a client deliverable and has no production usage behind it.
+> So far the Python version has run on the saved sample feeds only. The Make.com blueprint and the OpenAI step have not been run against live accounts.
 
 ## How the flow works
 
@@ -69,8 +70,13 @@ No packages needed, Python 3.10+.
 ```bash
 cd python
 python newslist.py --config config.json --offline ../samples/feeds --out ../samples/sample-run.md   # saved sample feeds
-python -m unittest discover -s tests                                                                  # 4 tests
+python newslist.py --config config.json --check-config                                               # check the config only
+python -m unittest discover -s tests                                                                  # 20 tests
 ```
+
+Before each run the config is checked, and every problem is listed in plain words (a feed URL that isn't http/https, a category with no feeds, no active category, a threshold outside 0 to 1, more scripts than shortlisted stories). Feeds can be RSS 2.0 or Atom. Dates without a time zone are read as UTC. One broken or unreachable feed is skipped and counted, and the run stops without writing anything only if every feed fails.
+
+Exit codes: `0` ran fine, `1` every feed failed, `2` config missing, unreadable or invalid.
 
 For live feeds, put real URLs in `config.json` and drop `--offline`. Set `OPENAI_API_KEY` to get the ranked picks and scripts in the output; without it the script still fetches, dedupes and ranks, and prints the exact prompt it would send.
 

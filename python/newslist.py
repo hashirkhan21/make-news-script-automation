@@ -45,6 +45,61 @@ class Story:
     score: float = 0.0
 
 
+# ---------- 0. config check ----------
+def validate_config(cfg: dict) -> list[str]:
+    """Return a list of plain-English problems; empty means the config is usable."""
+    errors: list[str] = []
+    cats = cfg.get("categories")
+    if not isinstance(cats, dict) or not cats:
+        return ["'categories' must be an object with at least one category"]
+    active = 0
+    for name, c in cats.items():
+        if not isinstance(c, dict):
+            errors.append(f"category '{name}' must be an object")
+            continue
+        if not isinstance(c.get("active", True), bool):
+            errors.append(f"category '{name}': 'active' must be true or false")
+        if c.get("active", True):
+            active += 1
+        feeds = c.get("feeds")
+        if not isinstance(feeds, list) or not feeds:
+            errors.append(f"category '{name}' needs at least one feed")
+            continue
+        for i, f in enumerate(feeds, 1):
+            url = f.get("url", "") if isinstance(f, dict) else ""
+            if not re.match(r"^https?://\S+$", url):
+                errors.append(f"category '{name}', feed {i}: 'url' must start with http:// or https://")
+            if not isinstance(f, dict) or not str(f.get("source", "")).strip():
+                errors.append(f"category '{name}', feed {i}: 'source' name is missing")
+    if active == 0:
+        errors.append("no active categories: set \"active\": true on at least one")
+
+    def number(key, lo, hi, integer=False):
+        v = cfg.get(key)
+        if v is None:
+            return
+        ok = isinstance(v, int) if integer else isinstance(v, (int, float))
+        if isinstance(v, bool) or not ok or not lo <= v <= hi:
+            kind = "a whole number" if integer else "a number"
+            errors.append(f"'{key}' must be {kind} from {lo} to {hi}")
+
+    number("dedupe_threshold", 0, 1)
+    number("shortlist_per_category", 1, 50, integer=True)
+    number("scripts_per_category", 1, 10, integer=True)
+    if (isinstance(cfg.get("scripts_per_category"), int) and isinstance(cfg.get("shortlist_per_category"), int)
+            and cfg["scripts_per_category"] > cfg["shortlist_per_category"]):
+        errors.append("'scripts_per_category' can't be more than 'shortlist_per_category'")
+    pinned = cfg.get("pinned_topics", [])
+    if not isinstance(pinned, list) or not all(isinstance(p, str) and p.strip() for p in pinned):
+        errors.append("'pinned_topics' must be a list of non-empty strings")
+    if "now" in cfg:
+        try:
+            datetime.fromisoformat(cfg["now"])
+        except (TypeError, ValueError):
+            errors.append("'now' must be an ISO date like 2026-12-15T12:00:00+00:00")
+    return errors
+
+
 # ---------- 1. gather ----------
 def fetch_xml(url: str, offline_dir: Path | None) -> bytes:
     if offline_dir:
@@ -55,21 +110,46 @@ def fetch_xml(url: str, offline_dir: Path | None) -> bytes:
         return r.read()
 
 
+ATOM = "{http://www.w3.org/2005/Atom}"
+
+
+def parse_date(text: str | None) -> datetime | None:
+    """RSS (RFC 822) or Atom (ISO 8601) date -> aware UTC datetime, or None."""
+    if not text:
+        return None
+    text = text.strip()
+    try:
+        dt = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    # Some feeds send "-0000" or no zone at all; treat those as UTC so the
+    # freshness maths never mixes naive and aware datetimes.
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 def parse_feed(xml: bytes, source: str, category: str) -> list[Story]:
+    """Read RSS 2.0 <item>s or Atom <entry>s. Raises ET.ParseError on broken XML."""
     root = ET.fromstring(xml)
     out = []
     for item in root.iter("item"):
         title = (item.findtext("title") or "").strip()
         if not title:
             continue
-        pub = item.findtext("pubDate")
-        try:
-            published = parsedate_to_datetime(pub) if pub else None
-        except (TypeError, ValueError):
-            published = None
         summary = re.sub(r"<[^>]+>", "", item.findtext("description") or "").strip()
         out.append(Story(title, (item.findtext("link") or "").strip(), source,
-                         category, published, summary[:300], [source]))
+                         category, parse_date(item.findtext("pubDate")), summary[:300], [source]))
+    for entry in root.iter(f"{ATOM}entry"):
+        title = (entry.findtext(f"{ATOM}title") or "").strip()
+        if not title:
+            continue
+        link_el = entry.find(f"{ATOM}link")
+        link = link_el.get("href", "") if link_el is not None else ""
+        date = entry.findtext(f"{ATOM}published") or entry.findtext(f"{ATOM}updated")
+        summary = re.sub(r"<[^>]+>", "", entry.findtext(f"{ATOM}summary") or "").strip()
+        out.append(Story(title, link, source, category, parse_date(date), summary[:300], [source]))
     return out
 
 
@@ -101,7 +181,7 @@ def dedupe(stories: list[Story], threshold: float = 0.5) -> list[Story]:
 # ---------- 3. score + shortlist ----------
 def score(s: Story, now: datetime, pinned: list[str]) -> float:
     hours = (now - s.published).total_seconds() / 3600 if s.published else 24
-    freshness = max(0.0, 1 - hours / 24)          # 1.0 = just published, 0 after a day
+    freshness = min(1.0, max(0.0, 1 - hours / 24))  # 1.0 = just published, 0 after a day; future dates capped
     coverage = min(len(s.sources), 4) / 4          # carried by more feeds = bigger story
     words = set(re.findall(r"[a-z0-9]+", s.title.lower()))
     pin = 0.5 if any(set(p.lower().split()) <= words for p in pinned) else 0.0  # whole-word match
@@ -167,20 +247,42 @@ def main(argv=None):
     ap.add_argument("--config", default="config.json")
     ap.add_argument("--out", default="output.md")
     ap.add_argument("--offline", help="folder of saved feed XML files")
+    ap.add_argument("--check-config", action="store_true", help="only check the config, then exit")
     args = ap.parse_args(argv)
 
-    cfg = json.loads(Path(args.config).read_text())
+    try:
+        cfg = json.loads(Path(args.config).read_text())
+    except FileNotFoundError:
+        print(f"config not found: {args.config}", file=sys.stderr)
+        return 2
+    except json.JSONDecodeError as e:
+        print(f"config is not valid JSON ({args.config}, line {e.lineno}): {e.msg}", file=sys.stderr)
+        return 2
+    problems = validate_config(cfg)
+    if problems:
+        print("config problems:\n" + "\n".join(f"  - {p}" for p in problems), file=sys.stderr)
+        return 2
+    if args.check_config:
+        print("config OK")
+        return 0
     offline = Path(args.offline) if args.offline else None
     now = datetime.fromisoformat(cfg["now"]) if offline and cfg.get("now") else datetime.now(timezone.utc)
 
     active = [c for c, v in cfg["categories"].items() if v.get("active", True)]
-    raw = []
+    raw, failed, total = [], 0, 0
     for cat in active:
         for feed in cfg["categories"][cat]["feeds"]:
+            total += 1
             try:
                 raw += parse_feed(fetch_xml(feed["url"], offline), feed["source"], cat)
             except Exception as e:  # one bad feed shouldn't stop the run
-                print(f"skip {feed['url']}: {e}", file=sys.stderr)
+                failed += 1
+                print(f"skip {feed['url']}: {type(e).__name__}: {e}", file=sys.stderr)
+    if failed:
+        print(f"{failed} of {total} feeds failed", file=sys.stderr)
+    if failed == total:
+        print("every feed failed, so nothing was written", file=sys.stderr)
+        return 1
 
     stories = dedupe(raw, cfg.get("dedupe_threshold", 0.5))
     print(f"{len(raw)} items -> {len(stories)} unique stories across {len(active)} active categories")
@@ -196,7 +298,8 @@ def main(argv=None):
 
     Path(args.out).write_text(render(now, short, picks))
     print(f"\nwrote {args.out}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
