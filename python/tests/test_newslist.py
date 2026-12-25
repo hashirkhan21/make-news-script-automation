@@ -90,5 +90,15 @@ class TestOpenAIFailures(unittest.TestCase):
         self.assertNotIn("no script", md)
 
 
+class TestMarkdownOutput(unittest.TestCase):
+    def test_headline_with_pipe_or_brackets_stays_one_table_cell(self):
+        from newslist import render
+
+        s = Story("Markets | Reuters [LIVE]", "https://e.com/a_(b)", "A", "biz", None, "", ["A"])
+        row = [line for line in render(NOW, {"biz": [s]}, {}).splitlines() if "Markets" in line][0]
+        self.assertIn(r"[Markets \| Reuters \[LIVE\]](https://e.com/a_%28b%29)", row)
+        self.assertEqual(row.count(" | "), 2)  # three columns: score, story, feeds
+
+
 if __name__ == "__main__":
     unittest.main()

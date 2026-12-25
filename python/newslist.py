@@ -271,11 +271,19 @@ def ask_with_retry(prompt: str, model: str, ask=None, attempts: int = 3, sleep=t
 
 
 # ---------- 5. output ----------
+def _md_link(title: str, url: str) -> str:
+    """A Markdown link that stays one table cell: "|" would start a new column, "[" and "]"
+    would end the link text early, and spaces or brackets in the URL would end the link."""
+    text = re.sub(r"([\\|\[\]])", r"\\\1", title)
+    href = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return f"[{text}]({href})" if href else text
+
+
 def render(run_time, short, picks_by_cat) -> str:
     md = [f"# NewsList run: {run_time:%Y-%m-%d %H:%M} UTC", ""]
     for cat, items in short.items():
         md += [f"## {cat}", "", "| Score | Story | Feeds |", "|---|---|---|"]
-        md += [f"| {s.score} | [{s.title}]({s.link}) | {len(s.sources)} |" for s in items]
+        md += [f"| {s.score} | {_md_link(s.title, s.link)} | {len(s.sources)} |" for s in items]
         md.append("")
         picks = picks_by_cat.get(cat, {}).get("picks", [])
         for p in picks if isinstance(picks, list) else []:
