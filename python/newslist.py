@@ -16,6 +16,7 @@ still fetches, dedupes and ranks, and prints the prompt it would send.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -130,25 +131,39 @@ def parse_date(text: str | None) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
+def clean_text(raw: str | None) -> str:
+    """Feed text to plain text: drop tags, decode entities like &amp; and &#8217;, squash spaces."""
+    text = re.sub(r"<[^>]+>", " ", raw or "")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def atom_link(entry) -> str:
+    """The entry's web page: the rel="alternate" link (or one with no rel), not self/edit/enclosure."""
+    links = entry.findall(f"{ATOM}link")
+    for link in links:
+        if link.get("rel", "alternate") == "alternate" and link.get("href"):
+            return link.get("href")
+    return links[0].get("href", "") if links else ""
+
+
 def parse_feed(xml: bytes, source: str, category: str) -> list[Story]:
     """Read RSS 2.0 <item>s or Atom <entry>s. Raises ET.ParseError on broken XML."""
     root = ET.fromstring(xml)
     out = []
     for item in root.iter("item"):
-        title = (item.findtext("title") or "").strip()
+        title = clean_text(item.findtext("title"))
         if not title:
             continue
-        summary = re.sub(r"<[^>]+>", "", item.findtext("description") or "").strip()
+        summary = clean_text(item.findtext("description"))
         out.append(Story(title, (item.findtext("link") or "").strip(), source,
                          category, parse_date(item.findtext("pubDate")), summary[:300], [source]))
     for entry in root.iter(f"{ATOM}entry"):
-        title = (entry.findtext(f"{ATOM}title") or "").strip()
+        title = clean_text(entry.findtext(f"{ATOM}title"))
         if not title:
             continue
-        link_el = entry.find(f"{ATOM}link")
-        link = link_el.get("href", "") if link_el is not None else ""
+        link = atom_link(entry)
         date = entry.findtext(f"{ATOM}published") or entry.findtext(f"{ATOM}updated")
-        summary = re.sub(r"<[^>]+>", "", entry.findtext(f"{ATOM}summary") or "").strip()
+        summary = clean_text(entry.findtext(f"{ATOM}summary"))
         out.append(Story(title, link, source, category, parse_date(date), summary[:300], [source]))
     return out
 
