@@ -73,14 +73,14 @@ No packages needed, Python 3.10+.
 cd python
 python newslist.py --config config.json --offline ../samples/feeds --out ../samples/sample-run.md   # saved sample feeds
 python newslist.py --config config.json --check-config                                               # check the config only
-python -m unittest discover -s tests                                                                  # 21 tests
+python -m unittest discover -s tests                                                                  # 24 tests
 ```
 
 Before each run the config is checked, and every problem is listed in plain words (a feed URL that isn't http/https, a category with no feeds, no active category, a threshold outside 0 to 1, more scripts than shortlisted stories). Feeds can be RSS 2.0 or Atom. Dates without a time zone are read as UTC. One broken or unreachable feed is skipped and counted, and the run stops without writing anything only if every feed fails.
 
 Exit codes: `0` ran fine, `1` every feed failed, `2` config missing, unreadable or invalid.
 
-For live feeds, put real URLs in `config.json` and drop `--offline`. Set `OPENAI_API_KEY` to get the ranked picks and scripts in the output; without it the script still fetches, dedupes and ranks, and prints the exact prompt it would send.
+For live feeds, put real URLs in `config.json` and drop `--offline`. Set `OPENAI_API_KEY` (see `.env.example`; load it with `set -a; source .env; set +a`) to get the ranked picks and scripts in the output; without it the script still fetches, dedupes and ranks, and prints the exact prompt it would send. Rate limits, server errors and timeouts are retried up to 3 times with a growing wait; if a category still fails, the run carries on and writes the shortlist without scripts for it.
 
 The Python version does fuzzy duplicate matching (word overlap between headlines), and scores each story on how many feeds carry it, how fresh it is, and whether it matches a pinned topic (for example a topic that already performs well on your channel).
 

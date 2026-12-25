@@ -50,5 +50,45 @@ class TestFeedParsing(unittest.TestCase):
         self.assertEqual(parse_feed(atom, "Atom", "tech")[0].link, "https://example.com/story/1")
 
 
+class TestOpenAIFailures(unittest.TestCase):
+    def test_retries_a_rate_limit_then_succeeds(self):
+        import urllib.error
+        from newslist import ask_with_retry
+
+        calls = []
+
+        def ask(prompt, model):
+            calls.append(1)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+            return {"picks": []}
+
+        self.assertEqual(ask_with_retry("p", "m", ask=ask, sleep=lambda s: None), {"picks": []})
+        self.assertEqual(len(calls), 2)
+
+    def test_gives_up_quietly_on_a_bad_key_or_unreadable_reply(self):
+        import json
+        import urllib.error
+        from newslist import ask_with_retry
+
+        def bad_key(prompt, model):
+            raise urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
+
+        def not_json(prompt, model):
+            raise json.JSONDecodeError("x", "doc", 0)
+
+        self.assertIsNone(ask_with_retry("p", "m", ask=bad_key, sleep=lambda s: None))
+        self.assertIsNone(ask_with_retry("p", "m", ask=not_json, sleep=lambda s: None))
+
+    def test_render_skips_malformed_picks(self):
+        from datetime import datetime, timezone
+        from newslist import render
+
+        md = render(datetime(2026, 12, 25, tzinfo=timezone.utc), {"tech": []},
+                    {"tech": {"picks": [{"title": "Good", "reason": "r", "script": "Hello."}, {"title": "no script"}, "x"]}})
+        self.assertIn("### Good", md)
+        self.assertNotIn("no script", md)
+
+
 if __name__ == "__main__":
     unittest.main()

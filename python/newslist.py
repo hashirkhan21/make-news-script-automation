@@ -21,6 +21,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -245,6 +247,29 @@ def ask_openai(prompt: str, model: str) -> dict:
     return json.loads(data["choices"][0]["message"]["content"])
 
 
+def ask_with_retry(prompt: str, model: str, ask=None, attempts: int = 3, sleep=time.sleep) -> dict | None:
+    """Ask OpenAI, retrying rate limits, server errors and timeouts with a growing wait.
+
+    Returns None instead of raising, so one failed category doesn't lose the whole run.
+    """
+    ask = ask or ask_openai
+    for attempt in range(1, attempts + 1):
+        try:
+            return ask(prompt, model)
+        except urllib.error.HTTPError as e:
+            retryable = e.code == 429 or e.code >= 500
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, TimeoutError) as e:
+            retryable, reason = True, f"{type(e).__name__}: {e}"
+        except (json.JSONDecodeError, KeyError, IndexError) as e:
+            retryable, reason = False, f"unreadable reply ({type(e).__name__})"
+        if not retryable or attempt == attempts:
+            print(f"OpenAI request failed: {reason}", file=sys.stderr)
+            return None
+        sleep(2 ** attempt)
+    return None
+
+
 # ---------- 5. output ----------
 def render(run_time, short, picks_by_cat) -> str:
     md = [f"# NewsList run: {run_time:%Y-%m-%d %H:%M} UTC", ""]
@@ -252,8 +277,11 @@ def render(run_time, short, picks_by_cat) -> str:
         md += [f"## {cat}", "", "| Score | Story | Feeds |", "|---|---|---|"]
         md += [f"| {s.score} | [{s.title}]({s.link}) | {len(s.sources)} |" for s in items]
         md.append("")
-        for p in picks_by_cat.get(cat, {}).get("picks", []):
-            md += [f"### {p['title']}", f"_Why:_ {p['reason']}", "", p["script"], ""]
+        picks = picks_by_cat.get(cat, {}).get("picks", [])
+        for p in picks if isinstance(picks, list) else []:
+            if not isinstance(p, dict) or not p.get("script"):
+                continue  # a malformed pick from the model is left out, not a crash
+            md += [f"### {p.get('title', 'Untitled')}", f"_Why:_ {p.get('reason', '')}", "", p["script"], ""]
     return "\n".join(md)
 
 
@@ -307,7 +335,12 @@ def main(argv=None):
     for cat, items in short.items():
         prompt = build_prompt(cat, items, cfg.get("scripts_per_category", 2))
         if os.environ.get("OPENAI_API_KEY") and items:
-            picks[cat] = ask_openai(prompt, cfg.get("model", "gpt-4o-mini"))
+            result = ask_with_retry(prompt, cfg.get("model", "gpt-4o-mini"))
+            if result is None:
+                print(f"no scripts for {cat}: the OpenAI request failed, the shortlist is still written",
+                      file=sys.stderr)
+            else:
+                picks[cat] = result
         else:
             print(f"\n--- prompt for {cat} (set OPENAI_API_KEY to send it) ---\n{prompt}")
 
