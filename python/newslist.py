@@ -116,6 +116,19 @@ def fetch_xml(url: str, offline_dir: Path | None) -> bytes:
 ATOM = "{http://www.w3.org/2005/Atom}"
 
 
+# Date-only forms some hand-made feeds use: "22 Dec 2026", "December 22, 2026".
+_DATE_ONLY = ("%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y", "%a, %d %b %Y")
+
+
+def _date_only(text: str) -> datetime | None:
+    for fmt in _DATE_ONLY:
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def parse_date(text: str | None) -> datetime | None:
     """RSS (RFC 822) or Atom (ISO 8601) date -> aware UTC datetime, or None."""
     if not text:
@@ -127,7 +140,9 @@ def parse_date(text: str | None) -> datetime | None:
         try:
             dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
         except ValueError:
-            return None
+            dt = _date_only(text)
+            if dt is None:
+                return None
     # Some feeds send "-0000" or no zone at all; treat those as UTC so the
     # freshness maths never mixes naive and aware datetimes.
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)

@@ -65,6 +65,10 @@ class TestFeedsAndDates(unittest.TestCase):
         self.assertEqual((s.title, s.link), ("Atom story", "https://example.com/a"))
         self.assertEqual(s.published, datetime(2026, 12, 15, 10, tzinfo=timezone.utc))
 
+    def test_date_only_forms_are_read(self):
+        for text in ("22 Dec 2026", "December 22, 2026", "Tue, 22 Dec 2026"):
+            self.assertEqual(parse_date(text), datetime(2026, 12, 22, tzinfo=timezone.utc), text)
+
     def test_bad_date_becomes_none(self):
         self.assertIsNone(parse_date("not a date"))
 
