@@ -1,5 +1,7 @@
 # NewsList: news feeds to YouTube scripts, every 8 hours (Make.com demo)
 
+[![tests](https://github.com/hashirkhan21/make-news-script-automation/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/make-news-script-automation/actions/workflows/tests.yml)
+
 A small demo of a hands-off news pipeline for a YouTube news channel:
 
 1. Pull fresh stories from RSS feeds, one list of feeds per category
