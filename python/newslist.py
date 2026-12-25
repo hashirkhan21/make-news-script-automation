@@ -172,8 +172,16 @@ def parse_feed(xml: bytes, source: str, category: str) -> list[Story]:
 
 # ---------- 2. dedupe ----------
 def tokens(title: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+", title.lower().split(" - ")[0])
-    return {w for w in words if w not in STOPWORDS and len(w) > 2}
+    """Title words for matching duplicates. Numbers and short acronyms (UK, US, AI) are kept,
+    so "UK raises rates to 5%" and "US raises rates to 4%" are not merged as one story."""
+    words = re.findall(r"[A-Za-z0-9]+", title.split(" - ")[0])
+    keep = set()
+    for w in words:
+        if len(w) == 2 and w.isupper():  # an acronym, even where the word is a stopword ("US")
+            keep.add(w.lower())
+        elif w.lower() not in STOPWORDS and (len(w) > 2 or w.isdigit()):
+            keep.add(w.lower())
+    return keep
 
 
 def similar(a: set[str], b: set[str]) -> float:

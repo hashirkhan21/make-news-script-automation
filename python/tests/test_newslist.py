@@ -22,6 +22,14 @@ class TestNewsList(unittest.TestCase):
                       story("Phone makers agree on repair standard", "A")])
         self.assertEqual(len(out), 2)
 
+    def test_stories_that_differ_by_country_or_number_are_kept(self):
+        out = dedupe([story("UK raises interest rates to 5%", "A"),
+                      story("US raises interest rates to 4%", "B")])
+        self.assertEqual(len(out), 2)
+        out = dedupe([story("Apple unveils iPhone 17 with new camera", "A"),
+                      story("Apple unveils iPhone 17 with bigger camera", "B")])
+        self.assertEqual(len(out), 1)
+
     def test_pinned_topic_matches_whole_words_only(self):
         pinned = ["AI"]
         self.assertGreater(score(story("New AI model ships", "A"), NOW, pinned),

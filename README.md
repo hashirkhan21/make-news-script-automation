@@ -73,7 +73,7 @@ No packages needed, Python 3.10+.
 cd python
 python newslist.py --config config.json --offline ../samples/feeds --out ../samples/sample-run.md   # saved sample feeds
 python newslist.py --config config.json --check-config                                               # check the config only
-python -m unittest discover -s tests                                                                  # 25 tests
+python -m unittest discover -s tests                                                                  # 26 tests
 ```
 
 Before each run the config is checked, and every problem is listed in plain words (a feed URL that isn't http/https, a category with no feeds, no active category, a threshold outside 0 to 1, more scripts than shortlisted stories). Feeds can be RSS 2.0 or Atom. Dates without a time zone are read as UTC. One broken or unreachable feed is skipped and counted, and the run stops without writing anything only if every feed fails.
